@@ -1,9 +1,13 @@
+import * as fs from "fs";
 import * as pulumi from "@pulumi/pulumi";
 import * as aws from "@pulumi/aws";
+import * as apigateway from "@pulumi/aws-apigateway";
 
 interface StaticSiteArgs {
     indexDocument?: string;
     errorDocument?: string;
+    /** The base URL of the REST API, templated into the index page. */
+    apiUrl?: pulumi.Input<string>;
 }
 
 class StaticSite extends pulumi.ComponentResource {
@@ -92,12 +96,17 @@ class StaticSite extends pulumi.ComponentResource {
             }),
         }, { parent: this });
 
-        // Upload the index page
+        // Upload the index page, templating in the API URL if provided.
+        const rawHtml = fs.readFileSync("./index.html", "utf-8");
+        const htmlContent = args.apiUrl
+            ? pulumi.output(args.apiUrl).apply(url => rawHtml.replace("{{API_URL}}", url))
+            : pulumi.output(rawHtml);
+
         new aws.s3.BucketObjectv2(`${name}-index`, {
             bucket: bucket.id,
             key: indexDocument,
             contentType: "text/html",
-            source: new pulumi.asset.FileAsset("./index.html"),
+            source: htmlContent.apply(c => new pulumi.asset.StringAsset(c)),
         }, { parent: this });
 
         this.bucketName = bucket.id;
@@ -109,7 +118,30 @@ class StaticSite extends pulumi.ComponentResource {
     }
 }
 
-const site = new StaticSite("my-site");
+// REST API with a greeting endpoint backed by a Lambda function.
+const api = new apigateway.RestAPI("greeting-api", {
+    routes: [
+        {
+            path: "/api/hello",
+            method: "GET",
+            eventHandler: new aws.lambda.CallbackFunction("greeting-handler", {
+                callback: async () => {
+                    return {
+                        statusCode: 200,
+                        headers: {
+                            "Content-Type": "application/json",
+                            "Access-Control-Allow-Origin": "*",
+                        },
+                        body: JSON.stringify({ greeting: "Hello from the API! Welcome aboard." }),
+                    };
+                },
+            }),
+        },
+    ],
+});
+
+const site = new StaticSite("my-site", { apiUrl: api.url });
 
 export const bucketName = site.bucketName;
 export const cdnUrl = site.cdnUrl;
+export const apiUrl = api.url;

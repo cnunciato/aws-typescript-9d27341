@@ -8,5 +8,16 @@
 <body>
     <h1>Hello, world!</h1>
     <p>Welcome to my static site, hosted on S3 and served by CloudFront.</p>
+    <p id="greeting">Loading greeting...</p>
+    <script>
+        fetch("{{API_URL}}api/hello")
+            .then(res => res.json())
+            .then(data => {
+                document.getElementById("greeting").textContent = data.greeting;
+            })
+            .catch(() => {
+                document.getElementById("greeting").textContent = "Failed to load greeting.";
+            });
+    </script>
 </body>
 </html>
